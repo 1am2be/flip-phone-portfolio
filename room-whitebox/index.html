@@ -7,12 +7,52 @@
   <meta name="theme-color" content="#1b0e13" />
   <title>00s Room · 一通来自 00 年代的来电</title>
   <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="./loading.css" />
   <link rel="stylesheet" href="./room.css" />
   <link rel="stylesheet" href="./desk-panels.css" />
   <link rel="stylesheet" href="./pixel-me.css" />
   <link rel="preload" as="image" href="./assets/room-front.jpg" fetchpriority="high" />
+  <link rel="preload" as="image" href="./phone/assets/phone-open.png?v=3" fetchpriority="high" />
 </head>
 <body>
+  <div id="boot" role="status" aria-live="polite" aria-label="正在加载 00s Room">
+    <span class="boot-star boot-star--1" aria-hidden="true"></span>
+    <span class="boot-star boot-star--2" aria-hidden="true"></span>
+    <span class="boot-star boot-star--3" aria-hidden="true"></span>
+    <span class="boot-star boot-star--4" aria-hidden="true"></span>
+    <h1 class="boot-title boot-title--top">CALL</h1>
+    <div class="boot-phone-wrap" aria-hidden="true">
+      <div class="boot-phone" aria-hidden="true"></div>
+      <div class="boot-screen">
+        <span class="boot-screen-label">LOADING</span>
+        <strong class="boot-percent" id="bootPercent">0%</strong>
+        <span class="boot-screen-note">00s ROOM</span>
+      </div>
+    </div>
+    <div class="boot-meter">
+      <div class="boot-meter-track"><div class="boot-meter-fill" id="bootFill"></div></div>
+      <p class="boot-caption"><span id="bootStage">正在接通来电…</span> · <span id="bootCount">0%</span></p>
+    </div>
+    <div class="boot-title boot-title--bottom">ME!!</div>
+  </div>
+  <script>
+    /* Three.js 等 ES module 体积较大，下载期间先让进度条缓慢推进，
+       避免停在 0% 像卡死；模块接管后会从当前值继续，只增不减。 */
+    (function () {
+      var pct = 0;
+      var fill = document.getElementById("bootFill");
+      var p = document.getElementById("bootPercent");
+      var c = document.getElementById("bootCount");
+      var timer = window.setInterval(function () {
+        pct = Math.min(18, pct + 2);
+        if (p) p.textContent = pct + "%";
+        if (c) c.textContent = pct + "%";
+        if (fill) fill.style.width = pct + "%";
+        if (pct >= 18) window.clearInterval(timer);
+      }, 260);
+      window.__bootHandshake = function () { window.clearInterval(timer); };
+    })();
+  </script>
   <main class="room" id="stage" aria-label="00 年代房间">
     <canvas id="room" aria-hidden="true"></canvas>
     <button class="room-device" type="button" data-device="phone" aria-label="接来电，翻开手机作品集" disabled></button>
@@ -105,7 +145,7 @@
           <input type="file" id="pixelPhotoFile" accept="image/jpeg,image/png,image/webp" hidden />
           <label class="pixel-me-field" for="pixelDescription">
             <span>外形和穿搭 <small>选填</small></span>
-            <textarea id="pixelDescription" rows="2" maxlength="140" placeholder="例如：保留斜刘海，穿浅蓝牛仔裤"></textarea>
+            <textarea id="pixelDescription" rows="2" maxlength="140" placeholder="例如：蓝色裙子、金发、白色上衣"></textarea>
           </label>
           <div class="pixel-me-actions">
             <button type="button" data-pixel-pick>选择照片</button>
@@ -114,7 +154,7 @@
           </div>
           <p class="pixel-me-note" data-pixel-photo-status role="status">JPG、PNG 或 WebP。请选择一张自己的照片。</p>
           <p class="pixel-me-note pixel-me-privacy">
-            <span data-pixel-privacy>点击生成后，照片会交给图像服务处理。本站只在你确认上墙后保存小人和昵称。</span>
+            <span data-pixel-privacy>照片只在本站临时取色，不存原照；本站用自己的像素换装引擎绘制小人。只在你确认上墙后保存小人和昵称。</span>
             <a data-pixel-data href="https://developers.openai.com/api/docs/guides/your-data" target="_blank" rel="noopener noreferrer" hidden>OpenAI 数据说明</a>
           </p>
         </div>

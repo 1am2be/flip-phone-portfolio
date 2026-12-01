@@ -140,6 +140,17 @@ html.in-room {
 
 .in-room .open-phone-wrap { animation: none; }
 .in-room .guide-bubble { animation: none; translate: none; }
+
+/* 移动端翻盖动画性能：提前把上盖/按键层提升为独立合成层，
+   避免 880ms 的 3D 变换期间逐帧重新栅格化两张大图。 */
+.in-room .flip-lid { will-change: transform; }
+.in-room .flip-base { will-change: opacity; }
+@media (max-width: 620px) {
+  /* 手机上略降 3D 透视强度，视觉几乎不变但 GPU 合成更轻 */
+  html.in-room { --handset-angle: perspective(1100px) rotateY(-9deg) rotateX(4deg); }
+  .in-room .open-phone-wrap { filter: drop-shadow(0 10px 14px #5a32624d); }
+  .in-room .guide-bubble { filter: drop-shadow(2px 3px 0 #9e71ae); }
+}
 .in-room .replay-intro { transition-property: box-shadow, background, color; }
 .in-room .replay-intro:is(:hover,:focus-visible) { transform: none; }
 

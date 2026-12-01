@@ -1,3 +1,5 @@
+import { cloudList, cloudAdd } from "./cloud-wall.js";
+
 const api = "./api/pixel-me";
 const sample = "./assets/pixel-me-sample.png";
 const sampleAlt = "长直发、斜刘海和玫粉上衣的像素小人样图";
@@ -74,6 +76,7 @@ export function mountPixelMe() {
   const wallEntries = new Map();
   const ownIds = new Set();
   let generationEnabled = null;
+  let generationMode = "local";
   let opener = null;
   let photoUrl = null;
   let generation = null;
@@ -93,8 +96,10 @@ export function mountPixelMe() {
     avatarFrame.setAttribute("aria-busy", String(Boolean(generation)));
     privacy.textContent = generationEnabled === false
       ? "体验使用画风样图。照片和穿搭描述只留在当前页面。"
-      : "生成时照片会发送给 OpenAI 处理，本站不存原照。你确认上墙后，小人和昵称才会公开。";
-    dataPolicy.hidden = generationEnabled !== true;
+      : generationMode === "local"
+        ? "照片只在本站临时取色，不存原照，也不上传第三方；本站用自己的像素换装引擎绘制小人。你确认上墙后，小人和昵称才会公开。"
+        : "生成时照片会发送给 OpenAI 处理，本站不存原照。你确认上墙后，小人和昵称才会公开。";
+    dataPolicy.hidden = generationEnabled !== true || generationMode === "local";
   }
 
   function initialResultMessage() {
@@ -107,8 +112,10 @@ export function mountPixelMe() {
     try {
       const config = await readApi("/status");
       generationEnabled = config.generationEnabled === true;
+      generationMode = config.generationMode || (config.aiAvailable ? "ai" : "local");
     } catch {
       generationEnabled = false;
+      generationMode = "local";
     }
     updateGenerator();
     if (!currentResult && !generation) resultStatus.textContent = initialResultMessage();
@@ -153,7 +160,21 @@ export function mountPixelMe() {
     photo.src = url;
     photoStatus.textContent = "正在读取照片…";
     try {
-      await photo.decode();
+      if (!photo.complete || !photo.naturalWidth) {
+        await new Promise((resolve, reject) => {
+          photo.addEventListener("load", resolve, { once: true });
+          photo.addEventListener("error", () => reject(new Error("unreadable")), { once: true });
+        });
+      }
+      // 隐藏的 <img> 上 decode() 在部分 Chrome 会一直挂起，导致「正在读取照片…」
+      // 卡住、生成按钮永远不可用。这里改用离屏解码预热，失败也不影响后续流程。
+      if (typeof createImageBitmap === "function") {
+        try {
+          (await createImageBitmap(file)).close();
+        } catch {
+          /* 可选的解码优化，浏览器不支持该格式时忽略 */
+        }
+      }
     } catch {
       if (photoUrl === url) {
         releasePhoto();
@@ -175,7 +196,9 @@ export function mountPixelMe() {
     download.href = entry.src;
     resultActions.hidden = false;
     resultStatus.textContent = entry.receipt
-      ? "小人已生成，可以下载或加入合照。"
+      ? entry.mode === "local"
+        ? "小人已生成（本地像素换装引擎），可以下载或加入合照。"
+        : "小人已生成，可以下载或加入合照。"
       : "这是画风样图，可以体验下载和填写昵称。";
     if (!create.hidden && [generate, demo].includes(document.activeElement)) {
       download.focus({ preventScroll: true });
@@ -237,7 +260,7 @@ export function mountPixelMe() {
     visible.sort((first, second) => first.position - second.position);
     const tiles = visible.map((entry) => makeTile({
       ...entry,
-      src: api + "/wall/" + entry.id,
+      src: entry.src || api + "/wall/" + entry.id,
       own: ownIds.has(entry.id),
     }));
     if (!visible.length && !demoEntry) tiles.push(makeTile({ src: sample, note: "画风样图" }));
@@ -264,6 +287,17 @@ export function mountPixelMe() {
       wallRetry = false;
       more.textContent = "查看更多";
       more.hidden = nextPage === null;
+      if (reset) {
+        try {
+          const cloudRows = await cloudList(0, 72);
+          if (wallRequest !== request) return;
+          for (const entry of cloudRows) {
+            if (!wallEntries.has(entry.id)) wallEntries.set(entry.id, entry);
+          }
+        } catch {
+          // 云端不可用时保持服务端结果，不影响合照墙显示
+        }
+      }
     } catch {
       if (wallRequest !== request) return;
       if (!wallMessage) wallMessage = "暂时读不到公开合照，请重试。";
@@ -313,6 +347,7 @@ export function mountPixelMe() {
       if (entry.receipt) {
         latestEntry = await postApi("/wall", { receipt: entry.receipt, image: entry.image, nickname: name });
         ownIds.add(latestEntry.id);
+        void cloudAdd({ id: latestEntry.id, nickname: name, image: entry.image }).catch(() => {});
         wallMessage = "你的小人已加入公开合照。";
       } else {
         demoEntry = { src: entry.src, nickname: name, note: "本页演示", own: true };

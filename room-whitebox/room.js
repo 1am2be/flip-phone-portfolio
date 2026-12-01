@@ -5,7 +5,9 @@ import { frameRoom } from "./camera-fit.js";
 import { mountPhone } from "./phone-panel.js";
 import { mountDeskPanels } from "./desk-panels.js";
 import { createRoomOutline } from "./room-outline.js";
+import { preload, finishBoot } from "./loading.js";
 
+const compactScreen = matchMedia("(max-width: 620px)");
 const stage = document.querySelector("#stage");
 const canvas = document.querySelector("#room");
 const notice = document.querySelector("#notice");
@@ -93,7 +95,9 @@ async function startRoom() {
   function resize() {
     ({ width, height } = stage.getBoundingClientRect());
     if (!width || !height) return;
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.8));
+    /* 移动端 DPR 常为 2~3，压到 1.4 可显著降低 WebGL 填充率，
+       弹窗里的 3D 翻盖动画才有足够的 GPU 余量。 */
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, compactScreen.matches ? 1.4 : 1.8));
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     dirty = true;
@@ -127,7 +131,10 @@ async function startRoom() {
     requestAnimationFrame(frame);
     const elapsed = Math.min(0.05, (time - lastFrame) / 1000);
     lastFrame = time;
-    if (!width || !height || ((phonePanel.open || deskPanels.open) && !dirty)) return;
+    /* 弹窗打开时完全让出 GPU：iframe 内正在跑 3D 翻盖动画，父页面若继续
+       render WebGL 会在移动端明显掉帧。dirty 保持 true，关闭弹窗后立刻补一帧。 */
+    if (phonePanel.open || deskPanels.open) { dirty = true; return; }
+    if (!width || !height) return;
 
     for (const key of ["azimuth", "elevation", "zoom"]) {
       if (goal[key] === pose[key]) continue;
@@ -317,7 +324,18 @@ async function startRoom() {
   notice.hidden = true;
 }
 
-startRoom().catch((error) => {
-  console.error(error);
-  notice.textContent = "房间加载失败。请用已启用 WebGL 的浏览器重新打开。";
-});
+/* 先把房间贴图、手机弹窗大图与页面全部取回并解码，再启动 Three.js 场景；
+   场景首帧渲染完成后才淡出 Y2K 来电加载页，避免「点开手机才现加载」。 */
+async function boot() {
+  try {
+    await preload();
+    await startRoom();
+  } catch (error) {
+    console.error(error);
+    notice.textContent = "房间加载失败。请用已启用 WebGL 的浏览器重新打开。";
+    notice.hidden = false;
+  }
+  await finishBoot();
+}
+
+boot();

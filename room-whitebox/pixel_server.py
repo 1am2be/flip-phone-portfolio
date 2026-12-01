@@ -7,6 +7,7 @@ from http import HTTPStatus
 from io import BytesIO
 import json
 import mimetypes
+import os
 from pathlib import Path
 import re
 import secrets
@@ -20,10 +21,19 @@ from urllib.request import Request, urlopen
 
 from PIL import Image, ImageOps
 
+from local_avatar import build_avatar
+
 
 ROOT = Path(__file__).resolve().parent
 SAMPLE = ROOT / "assets" / "pixel-me-sample.png"
 API_PATH = "/api/pixel-me"
+# 默认直连官方端点；本地网络不通时可填 OpenAI 兼容的中转地址。
+OPENAI_API_BASE = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+# local = 本地像素换装引擎（无外网依赖，默认）；ai = 只走图像模型；
+# auto = 先试图像模型，失败自动回退到本地引擎。
+PIXEL_ME_MODE = os.environ.get("PIXEL_ME_MODE", "local").strip().lower()
+if PIXEL_ME_MODE not in ("local", "ai", "auto"):
+    PIXEL_ME_MODE = "local"
 AVATAR_SIZE = (192, 240)
 MAX_REQUEST = 4 * 1024 * 1024
 RECEIPT_TTL = 2 * 60 * 60
@@ -128,7 +138,7 @@ def request_avatar(api_key, model, photo, description):
         ])
     parts.append(f"--{boundary}--\r\n".encode())
     request = Request(
-        "https://api.openai.com/v1/images/edits",
+        f"{OPENAI_API_BASE}/images/edits",
         data=b"".join(parts),
         headers={
             "Authorization": f"Bearer {api_key}",
@@ -159,6 +169,7 @@ class PixelWall:
         self.database = database
         self.api_key = api_key
         self.model = model
+        self.mode = PIXEL_ME_MODE
         self.workers = BoundedSemaphore(2)
         self.rate_lock = Lock()
         self.recent_requests = deque()
@@ -187,7 +198,7 @@ class PixelWall:
         return hmac.new(self.signing_key, f"{image_id}.{expiry}.{digest}".encode(), sha256).hexdigest()
 
     def generate(self, data, visitor):
-        if not self.api_key:
+        if self.mode == "ai" and not self.api_key:
             raise PixelError(503, "真实生成暂未启用，可以先体验样图。")
         description = data.get("description", "")
         if not isinstance(description, str) or len(description) > 140:
@@ -206,13 +217,26 @@ class PixelWall:
                 if sum(address == visitor for _, address in self.recent_requests) >= 8:
                     raise PixelError(429, "短时间内生成次数较多，请稍后再试。")
                 self.recent_requests.append((now, visitor))
-            image = request_avatar(self.api_key, self.model, photo, description.strip())
+            notes = description.strip()
+            if self.mode == "local":
+                image = build_avatar(photo, notes)
+                source = "local"
+            elif self.mode == "auto" and self.api_key:
+                try:
+                    image = request_avatar(self.api_key, self.model, photo, notes)
+                    source = "ai"
+                except PixelError:
+                    image = build_avatar(photo, notes)
+                    source = "local"
+            else:
+                image = request_avatar(self.api_key, self.model, photo, notes)
+                source = "ai"
         finally:
             self.workers.release()
         image_id = secrets.token_hex(16)
         expiry = int(time.time()) + RECEIPT_TTL
         receipt = f"{image_id}.{expiry}.{self.sign(image_id, expiry, image)}"
-        return {"image": encoded(image), "receipt": receipt}
+        return {"image": encoded(image), "receipt": receipt, "mode": source}
 
     def publish(self, data):
         nickname = data.get("nickname", "")
@@ -321,7 +345,12 @@ class PixelApplication:
         if method not in ("GET", "HEAD"):
             raise PixelError(405, "该操作不支持此请求方式。")
         if path == "/status":
-            return self.json(200, {"generationEnabled": bool(self.wall.api_key)})
+            enabled = self.wall.mode in ("local", "auto") or bool(self.wall.api_key)
+            return self.json(200, {
+                "generationEnabled": enabled,
+                "generationMode": self.wall.mode,
+                "aiAvailable": bool(self.wall.api_key),
+            })
         if path == "/wall":
             after = parse_qs(environ.get("QUERY_STRING", "")).get("after", ["0"])[0]
             if not re.fullmatch(r"[0-9]{1,18}", after):

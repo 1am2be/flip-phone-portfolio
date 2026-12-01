@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="00 年代房间的 Three.js 空间白模，提供正面、左右侧和俯视。" />
+  <title>00s Room · 房间白模</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="./whitebox.css" />
+</head>
+<body>
+  <main class="viewer">
+    <header class="heading">
+      <p>00s ROOM</p>
+      <h1>房间白模</h1>
+    </header>
+    <div class="stage" id="stage" aria-label="00 年代房间的三维白模">
+      <canvas id="room" role="img" aria-label="白模正面，显示器在左后，手机、线圈本和相机在桌前"></canvas>
+      <p class="notice" id="notice" role="status" hidden></p>
+    </div>
+    <nav class="views" aria-label="查看角度">
+      <button type="button" data-view="front" aria-pressed="true">正面</button>
+      <button type="button" data-view="left" aria-pressed="false">左侧</button>
+      <button type="button" data-view="right" aria-pressed="false">右侧</button>
+      <button type="button" data-view="top" aria-pressed="false">俯视</button>
+    </nav>
+  </main>
+  <script type="module" src="./viewer.js"></script>
+</body>
+</html>

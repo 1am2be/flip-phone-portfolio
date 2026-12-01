@@ -156,7 +156,16 @@ if (inRoom) {
   window.addEventListener("resize", () => {
     if (body.classList.contains("is-open")) alignCloseButton();
   });
-  window.addEventListener("load", () => notifyRoom("ready"), { once: true });
+  /* 封面只依赖 CSS，DOM 就绪即可通知父页面。
+     原来等 window.load 会被 1~2 MB 的大图拖到十秒以上，移动端首次点击
+     就会撞上父页面的加载超时；资源本身由加载页提前预取并解码。 */
+  const notifyReady = () => notifyRoom("ready");
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", notifyReady, { once: true });
+  } else {
+    notifyReady();
+  }
+  window.addEventListener("load", () => notifyRoom("assetsReady"), { once: true });
 }
 
 /* ===== 2.5D 视差 =====

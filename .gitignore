@@ -1,17 +1,11 @@
-# 仓库根 = portfolio/，这里只放当前版本需要的文件
-
-# 废弃样式：index.html 引用次数为 0
-styles.css
-dist/styles.css
-
-# 系统文件
-.DS_Store
-Thumbs.db
-
-# 新版运行时文件与本地密钥
-.pixel-me-data/
+# 密钥与本地运行时文件绝不入库
 .env
 .env.*
+!.env.example
+.pixel-me-data/
 __pycache__/
 *.py[cod]
 .venv/
+*.sqlite3
+.DS_Store
+Thumbs.db
